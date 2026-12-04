@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Create account — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-narrow">
+  <div class="card auth-card">
+    <div class="auth-brand"><span class="brand-mark" style="width:44px;height:44px;font-size:22px">Q</span></div>
+    <h1 class="auth-title">Create your account</h1>
+    <p class="auth-sub">Join queues at any participating bank or service organization.</p>
+
+    {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+    {% if exists and not error %}<div class="alert alert-info">Already registered? <a href="/login">Sign in here</a>.</div>{% endif %}
+
+    <form method="post" action="/register">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token | e }}">
+      <div class="field">
+        <label for="name">Full name</label>
+        <input class="input" id="name" name="name" required autocomplete="name" autofocus
+               value="{{ (form | default({})).get('name', '') | e }}">
+      </div>
+      <div class="field">
+        <label for="email">Email address</label>
+        <input class="input" id="email" name="email" type="email" required autocomplete="email"
+               value="{{ (form | default({})).get('email', '') | e }}">
+      </div>
+      <div class="field">
+        <label for="phone">Mobile number <span class="hint">(used for your five-minute alert)</span></label>
+        <input class="input" id="phone" name="phone" type="tel" placeholder="+234 800 000 0000" autocomplete="tel"
+               value="{{ (form | default({})).get('phone', '') | e }}">
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input class="input" id="password" name="password" type="password" minlength="6" maxlength="1024" required autocomplete="new-password">
+        <span class="hint">At least 6 characters.</span>
+      </div>
+      <button class="btn btn-primary btn-block btn-lg" type="submit">Create account</button>
+    </form>
+
+    <p class="auth-switch">Already have an account? <a href="/login">Sign in</a></p>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Platform monitoring — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="spread" style="margin-bottom: 1.1rem">
+  <div>
+    <h1 class="mb-0">Platform monitoring</h1>
+    <p class="muted mb-0">Every organization, queue, and notification at a glance.</p>
+  </div>
+  <div class="row">
+    <span class="badge badge-live pulse"><span class="dot"></span> Scheduler every {{ stats.scheduler_interval }}s</span>
+    <form method="post" action="/admin/run-sweep">
+      <button class="btn btn-outline btn-sm" type="submit">Run alert sweep now</button>
+    </form>
+  </div>
+</div>
+
+<div class="stats" style="margin-bottom: 1.1rem">
+  <div class="stat"><div class="label">Organizations</div><div class="value">{{ stats.organizations }}</div><div class="sub">{{ stats.organizations_open }} with open queues</div></div>
+  <div class="stat"><div class="label">Customers</div><div class="value">{{ stats.customers }}</div><div class="sub">{{ stats.staff }} staff accounts</div></div>
+  <div class="stat"><div class="label">Waiting now</div><div class="value brand" data-stat="waiting_now">{{ stats.waiting_now }}</div><div class="sub">across all queues</div></div>
+  <div class="stat"><div class="label">Being served now</div><div class="value ok" data-stat="serving_now">{{ stats.serving_now }}</div><div class="sub">called tickets</div></div>
+  <div class="stat"><div class="label">Issued today</div><div class="value" data-stat="issued_today">{{ stats.issued_today }}</div><div class="sub" data-stat-sub="served">{{ stats.served_today }} served · {{ stats.no_shows_today }} no-show</div></div>
+  <div class="stat"><div class="label">Alerts today</div><div class="value warn" data-stat="notifications_today">{{ stats.notifications_today }}</div><div class="sub" data-stat-sub="alerts">{{ stats.five_minute_today }} five-minute · {{ stats.called_today }} called</div></div>
+</div>
+
+<div class="stack">
+  <section class="card">
+    <div class="card-header">
+      <h2>Active queues by organization</h2>
+      <span class="muted small">Last evaluator run: {{ stats.scheduler_last_run[:19].replace('T', ' ') if stats.scheduler_last_run else 'pending…' }} UTC</span>
+    </div>
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr>
+            <th>Organization</th><th>Branch</th><th>Queue</th>
+            <th>Waiting</th><th>Serving</th><th>Next turn</th>
+            <th>Served today</th><th>No-shows</th><th>Alerts today</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            <td><strong>{{ row.org.name }}</strong><div class="muted small">{{ row.org.category }}</div></td>
+            <td>{{ row.org.branch }}</td>
+            <td>
+              {% if row.org.queue_open %}
+                <span class="badge badge-waiting">Open</span>
+              {% else %}
+                <span class="badge badge-cancelled">Closed</span>
+              {% endif %}
+            </td>
+            <td class="num-cell">{{ row.waiting }}{% if row.alerted_in_queue %} <span class="badge badge-alerted">{{ row.alerted_in_queue }} alerted</span>{% endif %}</td>
+            <td class="num-cell">{{ row.serving }}</td>
+            <td class="num-cell">{% if row.waiting %}{% if minutes_up(row.next_eta_seconds) < 1 %}any moment{% else %}~{{ minutes_up(row.next_eta_seconds) }} min{% endif %}{% else %}—{% endif %}</td>
+            <td class="num-cell">{{ row.served_today }}</td>
+            <td class="num-cell">{{ row.no_shows_today }}</td>
+            <td class="num-cell">{{ row.notifications_today }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="9" class="empty">No organizations yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="grid grid-2">
+    <section class="card">
+      <div class="card-header"><h2>Notifications sent</h2><span class="muted small">latest 25</span></div>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>When</th><th>Type</th><th>Organization</th><th>Message</th></tr></thead>
+          <tbody>
+            {% for n in recent_notifications %}
+            <tr>
+              <td class="muted" style="white-space:nowrap">{{ n.sent_at.strftime('%H:%M:%S') }}</td>
+              <td><span class="badge {{ 'badge-called' if n.kind == 'called' else 'badge-alerted' }}">{{ 'called' if n.kind == 'called' else '5-min' }}</span></td>
+              <td>{{ n.organization.name }}</td>
+              <td class="muted small">{{ n.message }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="empty">No notifications sent yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header"><h2>Queue numbers issued</h2><span class="muted small">latest 25</span></div>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>#</th><th>Organization</th><th>Customer</th><th>Issued</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for t in recent_tickets %}
+            <tr>
+              <td class="num-cell">{{ t.number }}</td>
+              <td>{{ t.organization.name }}</td>
+              <td>{{ t.customer.name if t.customer else (t.walkin_name or 'Walk-in') }}</td>
+              <td class="muted" style="white-space:nowrap">{{ t.joined_at.strftime('%d %b %H:%M') }}</td>
+              <td><span class="badge badge-{{ t.status }}">{{ t.status.replace('_', '-') }}</span></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="empty">No tickets issued yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // Refresh monitoring numbers every 10 seconds without a full reload.
+  async function refresh() {
+    try {
+      const res = await fetch("/api/admin/stats", { headers: { Accept: "application/json" } });
+      if (!res.ok) return;
+      const data = await res.json();
+      document.querySelectorAll("[data-stat]").forEach((el) => {
+        const key = el.dataset.stat;
+        if (data.stats[key] !== undefined) el.textContent = data.stats[key];
+      });
+      const served = document.querySelector("[data-stat-sub='served']");
+      if (served) served.textContent = `${data.stats.served_today} served · ${data.stats.no_shows_today} no-show`;
+      const alerts = document.querySelector("[data-stat-sub='alerts']");
+      if (alerts) alerts.textContent = `${data.stats.five_minute_today} five-minute · ${data.stats.called_today} called`;
+    } catch (e) { /* keep last values */ }
+  }
+  setInterval(refresh, 10000);
+</script>
+{% endblock %}

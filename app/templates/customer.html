@@ -1,0 +1,256 @@
+{% extends "base.html" %}
+{% block title %}My queues — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="spread" style="margin-bottom: 1.1rem">
+  <div>
+    <h1 class="mb-0">Hello, {{ user.name.split(' ')[0] }}</h1>
+    <p class="muted mb-0">Your live place in line, and a heads-up five minutes before your turn.</p>
+  </div>
+  <span id="conn" class="badge badge-live pulse"><span class="dot"></span> Live</span>
+</div>
+
+<div class="grid grid-sidebar">
+  <div class="stack">
+    <section class="card card-accent">
+      <div class="card-header">
+        <h2>My active queue</h2>
+        <span class="badge badge-alerted" id="alert-legend" hidden>Alert sent</span>
+      </div>
+      <div id="active-cards">
+        <p class="empty">You're not in any queue right now. Take a number below.</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Join a queue</h2>
+        <span class="muted small">All participating branches</span>
+      </div>
+      {% if organizations %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr><th>Organization</th><th>Branch</th><th>Waiting</th><th>Status</th><th></th></tr>
+          </thead>
+          <tbody>
+            {% for org in organizations %}
+            <tr>
+              <td><strong>{{ org.name }}</strong><div class="muted small">{{ org.category }}</div></td>
+              <td>{{ org.branch }}</td>
+              <td class="num-cell" data-count-for="{{ org.id }}">—</td>
+              <td>
+                {% if org.queue_open %}
+                  <span class="badge badge-waiting">Open</span>
+                {% else %}
+                  <span class="badge badge-cancelled">Closed</span>
+                {% endif %}
+              </td>
+              <td style="text-align: right">
+                {% if org.queue_open %}
+                  <form method="post" action="/customer/join/{{ org.id }}">
+                    <button class="btn btn-primary btn-sm" type="submit">Take a number</button>
+                  </form>
+                {% else %}
+                  <button class="btn btn-outline btn-sm" disabled>Closed</button>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="empty mb-0">No organizations available yet.</p>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <div class="card-header"><h2>Recent visits</h2></div>
+      <div id="history-list"><p class="empty mb-0">Nothing here yet.</p></div>
+    </section>
+  </div>
+
+  <aside class="stack">
+    <section class="card">
+      <div class="card-header">
+        <h2>Alert inbox</h2>
+        <span class="badge badge-live">SMS + in-app</span>
+      </div>
+      <div id="notif-list"><p class="empty mb-0">Your alerts will appear here.</p></div>
+      <hr class="divider">
+      <p class="hint mb-0">
+        We alert you when your live estimated wait drops to
+        <strong>{{ NOTIFY_LEAD_SECONDS // 60 }} minutes</strong> — based on how the line is
+        actually moving, not a fixed timer. Keep an eye on the countdown.
+      </p>
+    </section>
+
+    <section class="card">
+      <div class="card-header"><h2>How it works</h2></div>
+      <ol class="small muted" style="padding-left: 1.1rem; margin: 0">
+        <li>Take a number at any branch — your position updates live.</li>
+        <li>When you're ~5 minutes out, you get an alert (and it lands in this inbox).</li>
+        <li>When your number is called, head to the counter.</li>
+      </ol>
+    </section>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const initial = {{ initial | safe }};
+  const joinedOrgIds = new Set({{ joined_org_ids | tojson }});
+  let latestSnapshot = initial;
+  let dirCounts = {};      // orgId -> total waiting (from the public directory API)
+  let myPositions = {};    // orgId -> my position in that org's line
+
+  function statusBadge(status) {
+    const map = { waiting: "badge-waiting", called: "badge-called", served: "badge-served", no_show: "badge-no_show", cancelled: "badge-cancelled" };
+    const label = { waiting: "Waiting", called: "Called — your turn!", served: "Served", no_show: "No-show", cancelled: "Cancelled" };
+    return `<span class="badge ${map[status] || "badge-waiting"}">${label[status] || status}</span>`;
+  }
+
+  function renderActive(tickets) {
+    const host = document.getElementById("active-cards");
+    document.getElementById("alert-legend").hidden = !tickets.some((t) => t.notified);
+
+    if (!tickets.length) {
+      host.innerHTML = `<p class="empty mb-0">You're not in any queue right now. Take a number below.</p>`;
+      return;
+    }
+    host.innerHTML = tickets.map((t) => {
+      const isCalled = t.status === "called";
+      const eta = isCalled ? 0 : t.wait_seconds;
+      const soon = !isCalled && t.notified;
+      return `
+        <div class="ticket" data-ticket="${t.id}" data-eta="${eta}" data-called="${isCalled}">
+          <div class="ticket-number ${isCalled ? "called" : ""}" title="Queue number">${esc(t.label)}</div>
+          <div class="ticket-main">
+            <div class="ticket-title">${esc(t.org.name)} <span class="muted small">· ${esc(t.org.branch || "main branch")}</span></div>
+            <div class="ticket-sub">${isCalled
+              ? "It's your turn — please proceed to the counter."
+              : `Position <strong>${t.position}</strong> of ${dirCounts[t.org.id] ?? t.position} in line · joined ${fmtTime(t.joined_at)}`}</div>
+            ${soon && !isCalled ? `<div class="ticket-alert">⏰ Heads-up sent — about 5 minutes to your turn. Please head back.</div>` : ""}
+            ${isCalled ? `<div class="ticket-alert" style="color:var(--ok)">✓ Your number has been called.</div>` : ""}
+          </div>
+          <div style="text-align: right">
+            ${isCalled ? "" : `<div class="muted small">estimated wait</div><div class="countdown ${soon ? "soon" : ""}" data-live-countdown>${fmtDuration(eta)}</div>`}
+            ${t.status === "waiting" ? `
+            <form method="post" action="/customer/cancel/${t.id}" style="margin-top:.4rem" onsubmit="return confirm('Leave this queue?')">
+              <button class="btn btn-danger btn-sm" type="submit">Leave queue</button>
+            </form>` : ""}
+          </div>
+        </div>`;
+    }).join("");
+    tickCountdowns();
+  }
+
+  let lastEtaTick = Date.now();
+  function tickCountdowns() {
+    const now = Date.now();
+    const elapsed = Math.round((now - lastEtaTick) / 1000);
+    lastEtaTick = now;
+    document.querySelectorAll("[data-live-countdown]").forEach((el) => {
+      const ticket = el.closest("[data-ticket]");
+      let remaining = Number(ticket.dataset.eta || 0) - elapsed;
+      if (remaining < 0) remaining = 0;
+      ticket.dataset.eta = remaining;
+      el.textContent = fmtDuration(remaining);
+      el.classList.toggle("soon", remaining <= 300);
+    });
+  }
+
+  function renderHistory(rows) {
+    const host = document.getElementById("history-list");
+    host.innerHTML = rows.length
+      ? `<ul class="list">${rows.map((r) => `
+          <li>
+            <span class="num-pill">${esc(r.label)}</span>
+            <span class="grow">${esc(r.org)} <span class="muted small">· ${esc(r.branch || "main branch")}</span></span>
+            ${statusBadge(r.status)}
+            <span class="muted small">${fmtTime(r.ended_at)}</span>
+          </li>`).join("")}</ul>`
+      : `<p class="empty mb-0">Nothing here yet.</p>`;
+  }
+
+  function renderNotifs(rows) {
+    const host = document.getElementById("notif-list");
+    host.innerHTML = rows.length
+      ? `<ul class="list">${rows.map((n) => `
+          <li style="align-items:flex-start">
+            <span class="badge ${n.kind === "called" ? "badge-called" : "badge-alerted"}" style="margin-top:.15rem">${n.kind === "called" ? "Called" : "5-min alert"}</span>
+            <span class="grow small">${esc(n.message)}<div class="muted" style="font-size:.78rem">${esc(n.org)} · ${fmtTime(n.sent_at)}</div></span>
+          </li>`).join("")}</ul>`
+      : `<p class="empty mb-0">Your alerts will appear here.</p>`;
+  }
+
+  function renderJoinCounts() {
+    // Reflect waiting counts in the join table using the latest org snapshots we know of.
+    document.querySelectorAll("[data-count-for]").forEach((cell) => {
+      const count = dirCounts[cell.dataset.countFor];
+      cell.textContent = count === undefined ? "—" : count;
+    });
+    // Disable "Take a number" for orgs you're already queued in.
+    document.querySelectorAll("form[action^='/customer/join/'] button").forEach((btn) => {
+      const orgId = Number(btn.closest("form").getAttribute("action").split("/").pop());
+      if (joinedOrgIds.has(orgId)) {
+        btn.disabled = true;
+        btn.textContent = "Already queued";
+      }
+    });
+  }
+
+  function apply(data) {
+    latestSnapshot = data;
+    joinedOrgIds.clear();
+    data.active.forEach((t) => { joinedOrgIds.add(t.org.id); myPositions[t.org.id] = t.position; });
+    renderActive(data.active);
+    renderHistory(data.history);
+    renderNotifs(data.notifications);
+    renderJoinCounts();
+  }
+
+  // Keep per-branch totals fresh for the join table.
+  async function refreshDirectoryCounts() {
+    try {
+      const res = await fetch("/api/public/organizations", { headers: { Accept: "application/json" } });
+      if (!res.ok) return;
+      const rows = await res.json();
+      rows.forEach((row) => { dirCounts[row.id] = row.waiting; });
+      if (latestSnapshot && latestSnapshot.active) {
+        renderActive(latestSnapshot.active);
+      }
+      renderJoinCounts();
+    } catch (e) { /* offline — keep last known values */ }
+  }
+
+  let seenAlertIds = new Set((initial.notifications || []).map((n) => n.id));
+
+  function announce(data) {
+    const fresh = (data.notifications || []).filter((n) => !seenAlertIds.has(n.id));
+    fresh.forEach((n) => {
+      toast(n.kind === "called" ? `🔔 Your number is called at ${n.org}!` : `⏰ 5-minute heads-up from ${n.org}`, n.kind === "called" ? "ok" : "warn");
+      seenAlertIds.add(n.id);
+    });
+    if (data.active.some((t) => t.status === "called") && !fresh.some((n) => n.kind === "called")) {
+      // called state without a new notification row (e.g., page reopened) — no toast
+    }
+  }
+
+  function onPayload(data) {
+    if (data.type === "org_update") return; // ignore public board frames
+    apply(data);
+    announce(data);
+  }
+
+  apply(initial);
+  connectStream("/api/customer/stream", onPayload, (up) => {
+    const chip = document.getElementById("conn");
+    chip.className = up ? "badge badge-live pulse" : "badge badge-down";
+    chip.innerHTML = `<span class="dot"></span> ${up ? "Live" : "Reconnecting…"}`;
+  });
+  everySecond(tickCountdowns);
+  refreshDirectoryCounts();
+  setInterval(refreshDirectoryCounts, 15000);
+</script>
+{% endblock %}

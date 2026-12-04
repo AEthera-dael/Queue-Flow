@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
+  <link rel="stylesheet" href="/static/styles.css?v={{ asset_version('styles.css') }}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230c1b33'/><text x='50' y='68' font-size='52' text-anchor='middle' fill='%234d8dff' font-family='Arial' font-weight='bold'>Q</text></svg>">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark">Q</span>
+        <span class="brand-name">{{ APP_NAME }}</span>
+      </a>
+      <nav class="nav">
+        {% if user %}
+          {% if user.role == 'customer' %}
+            <a class="nav-link" href="/customer">My queues</a>
+          {% elif user.role == 'org_admin' %}
+            <a class="nav-link" href="/org">Queue desk</a>
+          {% elif user.role == 'platform_admin' %}
+            <a class="nav-link" href="/admin">Monitoring</a>
+          {% endif %}
+          <span class="role-chip role-{{ user.role }}">
+            {{ {'customer': 'Customer', 'org_admin': 'Organization', 'platform_admin': 'Administrator'}[user.role] }}
+          </span>
+          <details class="profile-menu">
+            <summary class="profile-trigger" aria-label="Account menu" aria-haspopup="menu">
+              <span class="profile-trigger-name">{{ user.name.split(' ')[0] }}</span>
+              <svg class="chevron" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                <path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"
+                      stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </summary>
+
+            <div class="profile-dropdown" role="menu">
+              <div class="profile-dropdown-head">
+                <div class="profile-dropdown-name">{{ user.name }}</div>
+                <div class="profile-dropdown-mail">{{ user.email }}</div>
+                <span class="profile-dropdown-role">{{ {'customer': 'Customer', 'org_admin': 'Organization staff', 'platform_admin': 'Administrator'}[user.role] }}</span>
+              </div>
+
+              <a class="profile-item" href="/profile" role="menuitem">
+                <svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c0-3.4 3.1-5.4 7-5.4s7 2 7 5.4"/></svg>
+                <span>My profile</span>
+              </a>
+              {% if user.role == 'customer' %}
+              <a class="profile-item" href="/customer" role="menuitem">
+                <svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M8 10h8M8 14h5"/></svg>
+                <span>My queues</span>
+              </a>
+              {% elif user.role == 'org_admin' %}
+              <a class="profile-item" href="/org" role="menuitem">
+                <svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M9 20h6"/></svg>
+                <span>Queue desk</span>
+              </a>
+              {% else %}
+              <a class="profile-item" href="/admin" role="menuitem">
+                <svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>
+                <span>Monitoring</span>
+              </a>
+              {% endif %}
+              <a class="profile-item" href="/profile#password" role="menuitem">
+                <svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/></svg>
+                <span>Change password</span>
+              </a>
+
+              <div class="profile-sep" role="separator"></div>
+              <form method="post" action="/logout" role="none">
+                <button class="profile-item profile-item-danger" type="submit" role="menuitem">
+                  <svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 17l4-5-4-5M19 12H9M11 4H6a2 2 0 00-2 2v12a2 2 0 002 2h5"/></svg>
+                  <span>Sign out</span>
+                </button>
+              </form>
+            </div>
+          </details>
+        {% else %}
+          <a class="nav-link" href="/login">Sign in</a>
+          <a class="btn btn-primary btn-sm" href="/register">Create account</a>
+        {% endif %}
+      </nav>
+    </div>
+  </header>
+
+  <main class="page">
+    {% block content %}{% endblock %}
+  </main>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  {# Cookie-free session fallback: set only when the browser refused cookies. #}
+  <script>
+    window.QF_SESSION_TOKEN = {{ (request.state.session_token if request.state.session_token else '') | tojson }};
+    window.QF_CSRF_TOKEN = {{ (request.state.csrf_token if request.state.csrf_token else '') | tojson }};
+    window.QF_URL_SESSIONS = {{ 'true' if FORCE_URL_SESSIONS else 'false' }};
+  </script>
+
+  <footer class="footer">
+    <span>{{ APP_NAME }} · queue management for banks &amp; service organizations</span>
+    <span>Alerts fire when your live estimated wait reaches 5 minutes</span>
+  </footer>
+
+  <script src="/static/app.js?v={{ asset_version('app.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% block title %}My profile — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="spread" style="margin-bottom: 1.1rem">
+  <div>
+    <h1 class="mb-0">{{ user.name }}</h1>
+    <div class="muted small">
+      {{ role_label }}{% if organization %} · {{ organization.name }}
+      ({{ organization.branch }}){% endif %} · joined {{ user.created_at.strftime('%d %b %Y') }}
+    </div>
+  </div>
+  <span class="role-chip role-{{ user.role }}">{{ role_label }}</span>
+</div>
+
+{% if saved == 'details' %}
+  <div class="alert alert-info">Your details were saved.</div>
+{% elif saved == 'password' %}
+  <div class="alert alert-info">Your password was changed.</div>
+{% endif %}
+{% if error %}
+  <div class="alert alert-danger">{{ error }}</div>
+{% endif %}
+
+{% if user.role == 'customer' and not user.phone %}
+<div class="alert alert-warn">
+  Add a mobile number below — that is where your five-minute queue alerts go.
+</div>
+{% endif %}
+
+<div class="grid grid-sidebar">
+  <div class="stack">
+
+    <section class="card card-accent">
+      <div class="card-header">
+        <h2>Personal details</h2>
+        <span class="muted small">Used on your queue numbers and alerts</span>
+      </div>
+      <form method="post" action="/profile">
+        <div class="form-grid">
+          <div class="field" style="margin-bottom:0">
+            <label for="name">Full name</label>
+            <input class="input" id="name" name="name" value="{{ user.name | e }}" required autocomplete="name">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="email">Email address <span class="hint">(your sign-in)</span></label>
+            <input class="input" id="email" name="email" type="email" value="{{ user.email | e }}" required autocomplete="email">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="phone">Mobile number</label>
+            <input class="input" id="phone" name="phone" type="tel"
+                   value="{{ (user.phone or '') | e }}" placeholder="+234 800 000 0000" autocomplete="tel">
+          </div>
+        </div>
+        <p class="hint mt-1">
+          {% if user.role == 'customer' %}
+            Your mobile number receives the five-minute alert. Queue numbers and alerts
+            always show the name entered here.
+          {% else %}
+            Customers see this name when their number is called by your branch.
+          {% endif %}
+        </p>
+        <button class="btn btn-primary" type="submit">Save details</button>
+      </form>
+    </section>
+
+    {% if user.role == 'customer' %}
+    <section class="card">
+      <div class="card-header">
+        <h2>Queue history</h2>
+        <span class="muted small">{{ tickets_total }} number{{ '' if tickets_total == 1 else 's' }} taken</span>
+      </div>
+      {% if recent_tickets %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Number</th><th>Organization</th><th>Joined</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for t in recent_tickets %}
+            <tr>
+              <td class="num-cell">{{ t.number }}</td>
+              <td>{{ t.organization.name }}<div class="muted small">{{ t.organization.branch }}</div></td>
+              <td class="muted" style="white-space:nowrap">{{ t.joined_at.strftime('%d %b %H:%M') }}</td>
+              <td><span class="badge badge-{{ t.status }}">{{ t.status.replace('_', '-') }}</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="empty mb-0">You haven't taken a queue number yet.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <section class="card" id="password">
+      <div class="card-header"><h2>Change password</h2></div>
+      <form method="post" action="/profile/password">
+        <div class="form-grid">
+          <div class="field" style="margin-bottom:0">
+            <label for="current_password">Current password</label>
+            <input class="input" id="current_password" name="current_password" type="password" maxlength="1024" required autocomplete="current-password">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="new_password">New password</label>
+            <input class="input" id="new_password" name="new_password" type="password" minlength="6" maxlength="1024" required autocomplete="new-password">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="confirm_password">Confirm new password</label>
+            <input class="input" id="confirm_password" name="confirm_password" type="password" minlength="6" maxlength="1024" required autocomplete="new-password">
+          </div>
+        </div>
+        <p class="hint mt-1">At least 6 characters. You stay signed in after changing it.</p>
+        <button class="btn btn-outline" type="submit">Update password</button>
+      </form>
+    </section>
+  </div>
+
+  <aside class="stack">
+    <section class="card">
+      <div class="card-header"><h2>At a glance</h2></div>
+      {% if user.role == 'customer' %}
+      <ul class="list">
+        <li><span class="grow muted">Numbers taken</span><strong>{{ tickets_total }}</strong></li>
+        <li><span class="grow muted">Completed visits</span><strong>{{ tickets_served }}</strong></li>
+        <li><span class="grow muted">Alerts received</span><strong>{{ alerts_received }}</strong></li>
+        <li>
+          <span class="grow muted">Alert destination</span>
+          <strong>{{ user.phone or (user.email if user.phone is none else user.phone) }}</strong>
+        </li>
+      </ul>
+      {% elif user.role == 'org_admin' %}
+      <ul class="list">
+        <li><span class="grow muted">Organization</span><strong>{{ organization.name if organization else '—' }}</strong></li>
+        <li><span class="grow muted">Branch</span><strong>{{ organization.branch if organization else '—' }}</strong></li>
+        <li><span class="grow muted">Queue status</span>
+          {% if organization %}
+            <span class="badge {{ 'badge-waiting' if organization.queue_open else 'badge-cancelled' }}">
+              {{ 'Open' if organization.queue_open else 'Closed' }}
+            </span>
+          {% else %}—{% endif %}
+        </li>
+        <li><span class="grow muted">Service time</span><strong>{{ organization.avg_service_minutes if organization else '—' }} min</strong></li>
+        <li><span class="grow muted">Counters open</span><strong>{{ organization.counters_open if organization else '—' }}</strong></li>
+      </ul>
+      <a class="btn btn-outline btn-block mt-1" href="/org">Open queue desk →</a>
+      {% else %}
+      <ul class="list">
+        <li><span class="grow muted">Role</span><strong>{{ role_label }}</strong></li>
+        <li><span class="grow muted">Access</span><strong>All organizations</strong></li>
+        <li><span class="grow muted">Account created</span><strong>{{ user.created_at.strftime('%d %b %Y') }}</strong></li>
+      </ul>
+      <a class="btn btn-outline btn-block mt-1" href="/admin">Open monitoring →</a>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <div class="card-header"><h2>Account</h2></div>
+      <p class="small muted">
+        Signed in as <strong>{{ user.email }}</strong>.
+        Signing out ends this session on this device.
+      </p>
+      <form method="post" action="/logout">
+        <button class="btn btn-danger btn-block" type="submit">Sign out</button>
+      </form>
+    </section>
+  </aside>
+</div>
+{% endblock %}

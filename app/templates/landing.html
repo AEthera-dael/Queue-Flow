@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}{{ APP_NAME }} — join the queue, skip the waiting room{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Join the queue from anywhere. Get back in time.</h1>
+  <p>
+    Pick a branch, take a number, and watch your place in line live.
+    When your turn is about five minutes away we alert you, so you only walk in when it counts.
+  </p>
+  <div class="hero-actions">
+    {% if not user %}
+      <a class="btn btn-primary btn-lg" href="/register">Join a queue</a>
+      <a class="btn btn-outline btn-lg" href="/login">Sign in</a>
+    {% else %}
+      <a class="btn btn-primary btn-lg" href="{{ '/customer' if user.role == 'customer' else ('/org' if user.role == 'org_admin' else '/admin') }}">
+        Go to my dashboard
+      </a>
+    {% endif %}
+  </div>
+  <div class="hero-points">
+    <div class="hero-point"><span class="icon">✓</span><span>Live position and estimated wait for every branch</span></div>
+    <div class="hero-point"><span class="icon">✓</span><span>Five-minute heads-up when your number nears the front</span></div>
+    <div class="hero-point"><span class="icon">✓</span><span>Branch staff run the line from one simple desk screen</span></div>
+  </div>
+</section>
+
+<div class="spread" style="margin-bottom: .9rem">
+  <h2>Participating branches</h2>
+  <span class="badge badge-live pulse"><span class="dot"></span> Live queue status</span>
+</div>
+
+{% if directory %}
+<div class="dir-grid">
+  {% for item in directory %}
+  {% set org = item.org %}
+  <article class="org-card">
+    <span class="cat">{{ org.category }}</span>
+    <h3>{{ org.name }}</h3>
+    <div class="addr">{{ org.branch }}{% if org.address %} · {{ org.address }}{% endif %}</div>
+    <div class="org-meta">
+      {% if org.queue_open %}
+        {% if item.stats.waiting == 0 %}
+          <span><strong>No one waiting</strong> — walk right in</span>
+        {% else %}
+          <span><strong>{{ item.stats.waiting }}</strong> waiting</span>
+          <span>next turn <strong>{% if minutes_up(item.next_eta_seconds) < 1 %}any moment now{% else %}in ~{{ minutes_up(item.next_eta_seconds) }} min{% endif %}</strong></span>
+        {% endif %}
+      {% else %}
+        <span class="badge badge-cancelled">Queue closed</span>
+      {% endif %}
+    </div>
+    <div class="row" style="margin-top: .35rem">
+      {% if org.queue_open %}
+        {% if user and user.role == 'customer' %}
+        <form method="post" action="/customer/join/{{ org.id }}">
+          <button class="btn btn-primary btn-sm" type="submit">Take a number</button>
+        </form>
+        {% elif not user %}
+        <a class="btn btn-primary btn-sm" href="/login?next=/">Sign in to take a number</a>
+        {% endif %}
+      {% endif %}
+      <a class="btn btn-outline btn-sm" href="/org/{{ org.id }}">View live board</a>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card"><p class="empty mb-0">No organizations are on the platform yet. Run <span class="kbd">python seed.py</span> to load demo data, or sign in as an administrator.</p></div>
+{% endif %}
+{% endblock %}

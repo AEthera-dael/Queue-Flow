@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Queue status — {{ org.name }}{% endblock %}
+{% block content %}
+<div class="spread" style="margin-bottom: 1.1rem">
+  <div>
+    <span class="cat muted small" style="text-transform: uppercase; letter-spacing: .05em; font-weight: 700">{{ org.category }}</span>
+    <h1 class="mb-0">{{ org.name }}</h1>
+    <div class="muted">{{ org.branch }}{% if org.address %} · {{ org.address }}{% endif %}</div>
+  </div>
+  <a class="btn btn-outline" href="/">← All branches</a>
+</div>
+
+<div id="board" class="stack">
+  <div class="stats">
+    <div class="stat"><div class="label">Now serving</div><div class="value ok" id="b-serving">—</div></div>
+    <div class="stat"><div class="label">Waiting</div><div class="value brand" id="b-waiting">—</div></div>
+    <div class="stat"><div class="label">Next turn in</div><div class="value" id="b-eta">—</div><div class="sub">estimate</div></div>
+  </div>
+
+  <div class="grid grid-2">
+    <section class="card">
+      <div class="card-header"><h2>Now serving</h2><span class="badge badge-live pulse"><span class="dot"></span> Live</span></div>
+      <div id="b-serving-nums" class="row" style="gap:.6rem">
+        <span class="empty">No one is being served right now.</span>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-header"><h2>Waiting line</h2></div>
+      <div id="b-waiting-nums" class="row" style="gap:.6rem">
+        <span class="empty">No one waiting.</span>
+      </div>
+    </section>
+  </div>
+
+  <div class="card">
+    <div class="spread">
+      <p class="mb-0 muted">Want a number? Join this queue from your customer account — you'll be alerted about five minutes before your turn.</p>
+      {% if user and user.role == 'customer' %}
+      <form method="post" action="/customer/join/{{ org.id }}">
+        <button class="btn btn-primary" type="submit" {{ 'disabled' if not org.queue_open }}>Take a number</button>
+      </form>
+      {% elif not user %}
+      <a class="btn btn-primary" href="/login">Sign in to join</a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const initial = {{ initial | safe }};
+  const boardLink = window.location.pathname;
+
+  function pill(label, cls = "") {
+    return `<span class="ticket-number ${cls}" style="font-size:1.15rem;min-width:4.2rem;padding:.35rem .5rem">${esc(label)}</span>`;
+  }
+
+  function render(data) {
+    document.getElementById("b-serving").textContent = data.now_serving.length || "0";
+    document.getElementById("b-waiting").textContent = data.stats.waiting;
+    document.getElementById("b-eta").textContent = data.stats.waiting
+      ? (data.next_eta_seconds < 45 ? "any moment" : "~" + Math.max(1, Math.ceil(data.next_eta_seconds / 60)) + " min")
+      : "—";
+
+    const serving = document.getElementById("b-serving-nums");
+    serving.innerHTML = data.now_serving.length
+      ? data.now_serving.map((l) => pill(l, "called")).join("")
+      : '<span class="empty">No one is being served right now.</span>';
+
+    const waiting = document.getElementById("b-waiting-nums");
+    waiting.innerHTML = data.waiting_labels.length
+      ? data.waiting_labels.slice(0, 14).map((l) => pill(l)).join("") +
+        (data.waiting_labels.length > 14 ? `<span class="muted small">+ ${data.waiting_labels.length - 14} more</span>` : "")
+      : '<span class="empty">No one waiting.</span>';
+  }
+
+  render(initial);
+  connectStream(`/api/public/org/${initial.org.id}/stream`, render);
+</script>
+{% endblock %}

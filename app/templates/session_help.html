@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Session cookie blocked — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-narrow">
+  <div class="card auth-card">
+    <div class="auth-brand"><span class="brand-mark" style="width:44px;height:44px;font-size:22px">Q</span></div>
+    <h1 class="auth-title">Signed in, but the browser blocked the cookie</h1>
+    <p class="auth-sub">
+      Your account was created and your password was correct — the app just could not
+      keep you signed in. Browsers sometimes refuse session cookies inside embedded
+      frames or third-party preview windows.
+    </p>
+
+    <div class="alert alert-warn" style="margin-bottom: 1.1rem">
+      <strong>Fastest fix:</strong> open the app in its own browser tab (not a preview panel),
+      then sign in again.
+    </div>
+
+    <h2 style="font-size:1rem; margin-bottom:.4rem">If it happens again</h2>
+    <ol class="small muted" style="padding-left: 1.1rem; margin: 0 0 1rem">
+      <li>Allow cookies for this site in your browser settings
+        (including “block third-party cookies” exceptions).</li>
+      <li>Disable aggressive tracking-protection or ad-blockers for this domain.</li>
+      <li>Try a private/incognito window with cookies enabled.</li>
+    </ol>
+
+    <div class="btn-group">
+      <a class="btn btn-primary" href="/login">Back to sign in</a>
+      <a class="btn btn-outline" href="/">Go to the home page</a>
+    </div>
+
+    <hr class="divider">
+    <p class="hint mb-0">
+      Running this app yourself? Serve it over HTTPS, or set
+      <span class="kbd">SECURE_COOKIES=false</span> when on plain
+      <span class="kbd">http://localhost</span>. The setting
+      <span class="kbd">SESSION_SAMESITE</span> controls the cookie policy.
+    </p>
+  </div>
+</div>
+{% endblock %}

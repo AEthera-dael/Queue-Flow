@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Sign in — {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-narrow">
+  <div class="card auth-card">
+    <div class="auth-brand"><span class="brand-mark" style="width:44px;height:44px;font-size:22px">Q</span></div>
+    <h1 class="auth-title">Welcome back</h1>
+    <p class="auth-sub">Sign in to your customer, organization, or admin account.</p>
+
+    {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+
+    <form method="post" action="/login">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token | e }}">
+      <input type="hidden" name="next" value="{{ next }}">
+      <div class="field">
+        <label for="email">Email address</label>
+        <input class="input" id="email" name="email" type="email" required autocomplete="email" autofocus
+               value="{{ email | default('', true) | e }}">
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input class="input" id="password" name="password" type="password" maxlength="1024" required autocomplete="current-password">
+      </div>
+      <button class="btn btn-primary btn-block btn-lg" type="submit">Sign in</button>
+    </form>
+
+    <p class="auth-switch">New here? <a href="/register">Create a customer account</a></p>
+
+    <hr class="divider">
+    <p class="hint mb-0">
+      Demo accounts (after <span class="kbd">python seed.py</span>):<br>
+      Customer — <span class="kbd">amina@example.com</span> / <span class="kbd">password123</span><br>
+      Organization — <span class="kbd">sonic.karachi@example.com</span> / <span class="kbd">password123</span><br>
+      Administrator — <span class="kbd">admin@queueflow.app</span> / <span class="kbd">admin1234</span>
+    </p>
+  </div>
+</div>
+{% endblock %}

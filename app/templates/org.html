@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% block title %}Queue desk — {{ org.name }}{% endblock %}
+{% block content %}
+<div class="spread" style="margin-bottom: 1.1rem">
+  <div>
+    <h1 class="mb-0">{{ org.name }}</h1>
+    <div class="muted">{{ org.branch }} · <span id="open-state">{{ 'Queue open' if org.queue_open else 'Queue closed' }}</span></div>
+  </div>
+  <div class="row">
+    <span id="conn" class="badge badge-live pulse"><span class="dot"></span> Live</span>
+    <a class="btn btn-outline btn-sm" href="/org/{{ org.id }}" target="_blank" rel="noopener">Public board ↗</a>
+  </div>
+</div>
+
+<div id="closed-banner" class="alert alert-warn" {{ '' if not org.queue_open else 'hidden' }}>
+  The queue is <strong>closed</strong>: customers cannot take numbers and the line cannot advance. Reopen it under Queue settings.
+</div>
+
+<div class="stats" style="margin-bottom: 1.1rem">
+  <div class="stat"><div class="label">Now serving</div><div class="value ok" id="s-serving">—</div></div>
+  <div class="stat"><div class="label">Waiting</div><div class="value brand" id="s-waiting">—</div></div>
+  <div class="stat"><div class="label">Served today</div><div class="value" id="s-served">—</div></div>
+  <div class="stat"><div class="label">No-shows today</div><div class="value" id="s-noshow">—</div></div>
+  <div class="stat"><div class="label">Alerts sent today</div><div class="value warn" id="s-alerts">—</div></div>
+</div>
+
+<div class="grid grid-sidebar">
+  <div class="stack">
+    <section class="card card-accent">
+      <div class="card-header">
+        <h2>Now serving</h2>
+        <div class="btn-group">
+          <form method="post" action="/org/call-next">
+            <button class="btn btn-primary" type="submit" id="call-next-btn">Call next customer</button>
+          </form>
+          <form method="post" action="/org/advance">
+            <button class="btn btn-ok" type="submit" id="advance-btn" title="Mark everyone called as served, then call the next">Serve &amp; call next →</button>
+          </form>
+        </div>
+      </div>
+      <div id="serving-list"><p class="empty mb-0">No one is being served right now.</p></div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Waiting line</h2>
+        <span class="muted small">Position · number · who · est. wait</span>
+      </div>
+      <div id="waiting-list"><p class="empty mb-0">The line is empty.</p></div>
+    </section>
+
+    <section class="card">
+      <div class="card-header"><h2>Issue a walk-in number</h2></div>
+      <form method="post" action="/org/walk-in" class="form-grid">
+        <div class="field" style="margin-bottom:0">
+          <label for="walkin-name">Customer name <span class="hint">(optional)</span></label>
+          <input class="input" id="walkin-name" name="name" placeholder="e.g. Walk-in customer">
+        </div>
+        <button class="btn btn-primary" type="submit" id="walkin-btn" {{ 'disabled' if not org.queue_open }}>Issue number</button>
+      </form>
+      <p class="hint mt-1 mb-0">Walk-ins are printed on a slip by the front desk; the number joins the same live line.</p>
+    </section>
+
+    <section class="card">
+      <div class="card-header"><h2>Today's activity</h2></div>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Number</th><th>Customer</th><th>Status</th><th>Closed</th></tr></thead>
+          <tbody id="recent-rows">
+            {% for t in recent_tickets %}
+            <tr>
+              <td class="num-cell">{{ label_for(t) }}</td>
+              <td>{{ t.customer.name if t.customer else (t.walkin_name or 'Walk-in') }}</td>
+              <td><span class="badge badge-{{ t.status }}">{{ t.status.replace('_', '-') }}</span></td>
+              <td class="muted">{{ t.completed_at.strftime('%H:%M') if t.completed_at else '—' }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="empty">Nothing served yet today.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <aside class="stack">
+    <section class="card">
+      <div class="card-header"><h2>Queue settings</h2></div>
+      <form method="post" action="/org/settings">
+        <div class="form-grid">
+          <div class="field" style="margin-bottom:0">
+            <label for="avg">Avg. service time (min)</label>
+            <input class="input" id="avg" name="avg_service_minutes" type="number" min="1" max="60" value="{{ org.avg_service_minutes }}" required>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="counters">Counters open</label>
+            <input class="input" id="counters" name="counters_open" type="number" min="1" max="20" value="{{ org.counters_open }}" required>
+          </div>
+        </div>
+        <label class="check mt-1">
+          <input type="checkbox" name="queue_open" {{ 'checked' if org.queue_open }}>
+          Queue is open to customers
+        </label>
+        <p class="hint">These two numbers drive every wait estimate on the platform — and therefore when the five-minute alerts fire.</p>
+        <button class="btn btn-primary btn-block" type="submit">Save settings</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Recent notifications</h2>
+        <span class="badge badge-alerted">5-min &amp; called</span>
+      </div>
+      {% if recent_notifications %}
+      <ul class="list">
+        {% for n in recent_notifications %}
+        <li style="align-items:flex-start">
+          <span class="badge {{ 'badge-called' if n.kind == 'called' else 'badge-alerted' }}" style="margin-top:.15rem">{{ 'Called' if n.kind == 'called' else '5-min' }}</span>
+          <span class="grow small">{{ n.message }}<div class="muted" style="font-size:.78rem">{{ n.sent_at.strftime('%H:%M:%S') }} · {{ n.channel }}</div></span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="empty mb-0">No alerts sent yet.</p>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <div class="card-header"><h2>Scheduler</h2></div>
+      <p class="small muted mb-0">
+        A background job re-evaluates the line every few seconds and sends the
+        five-minute alert the moment a waiting ticket's live estimate enters the window.
+        It fires once per customer, and it is triggered by their <em>position</em>, not by
+        how long ago they joined.
+      </p>
+    </section>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const initial = {{ initial | safe }};
+
+  function personCell(p) { return esc(p || "Walk-in"); }
+
+  function renderServing(rows) {
+    const host = document.getElementById("serving-list");
+    if (!rows.length) {
+      host.innerHTML = '<p class="empty mb-0">No one is being served right now. Use “Call next customer”.</p>';
+      return;
+    }
+    host.innerHTML = `<ul class="list">${rows.map((t) => `
+      <li>
+        <span class="num-pill called">${esc(t.label)}</span>
+        <span class="grow"><strong>${personCell(t.person)}</strong>
+          <div class="muted small">called at ${fmtTime(t.called_at)}</div></span>
+        <form method="post" action="/org/tickets/${t.id}/serve"><button class="btn btn-ok btn-sm" type="submit">Served</button></form>
+        <form method="post" action="/org/tickets/${t.id}/no-show"><button class="btn btn-danger btn-sm" type="submit">No-show</button></form>
+      </li>`).join("")}</ul>`;
+  }
+
+  function renderWaiting(rows) {
+    const host = document.getElementById("waiting-list");
+    if (!rows.length) {
+      host.innerHTML = '<p class="empty mb-0">The line is empty.</p>';
+      return;
+    }
+    host.innerHTML = `<ul class="list">${rows.map((t) => `
+      <li>
+        <span class="num-pill">${t.position}</span>
+        <span class="grow"><strong>${esc(t.label)}</strong> · ${personCell(t.person)}
+          ${t.notified ? '<span class="badge badge-alerted" style="margin-left:.35rem">alerted</span>' : ""}
+          <div class="muted small">joined ${fmtTime(t.joined_at)}</div></span>
+        <span class="muted small" style="font-variant-numeric:tabular-nums">~${fmtDuration(t.wait_seconds)}</span>
+      </li>`).join("")}</ul>`;
+  }
+
+  function render(data) {
+    const { stats, org } = data;
+    document.getElementById("s-serving").textContent = stats.serving;
+    document.getElementById("s-waiting").textContent = stats.waiting;
+    document.getElementById("s-served").textContent = stats.served_today;
+    document.getElementById("s-noshow").textContent = stats.no_shows_today;
+    document.getElementById("s-alerts").textContent = stats.notifications_today;
+
+    document.getElementById("open-state").textContent = org.queue_open ? "Queue open" : "Queue closed";
+    document.getElementById("closed-banner").hidden = org.queue_open;
+    ["advance-btn", "walkin-btn"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = !org.queue_open;
+    });
+    const callNext = document.getElementById("call-next-btn");
+    if (callNext) {
+      const atCapacity = stats.serving >= Math.max(1, Number(org.counters_open) || 1);
+      callNext.disabled = !org.queue_open || atCapacity;
+      callNext.title = atCapacity ? "All open counters are currently serving a customer." : "";
+    }
+
+    renderServing(data.now_serving);
+    renderWaiting(data.waiting);
+  }
+
+  render(initial);
+  connectStream("/api/org/stream", render, (up) => {
+    const chip = document.getElementById("conn");
+    chip.className = up ? "badge badge-live pulse" : "badge badge-down";
+    chip.innerHTML = `<span class="dot"></span> ${up ? "Live" : "Reconnecting…"}`;
+  });
+</script>
+{% endblock %}
